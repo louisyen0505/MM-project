@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>US GDP Macro Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background-color: #f4f6f9;
+      color: #1e293b;
+      padding: 2rem 1rem;
+      display: flex;
+      justify-content: center;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 900px;
+      background: #ffffff;
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      padding: 2rem;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 1rem;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .subtitle {
+      font-size: 0.9rem;
+      color: #64748b;
+      margin-top: 0.25rem;
+    }
+
+    .stat-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 0.75rem 1.25rem;
+      text-align: right;
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #64748b;
+    }
+
+    .stat-value {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: #2563eb;
+      margin-top: 0.15rem;
+    }
+
+    .controls {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1.25rem;
+    }
+
+    button {
+      padding: 0.45rem 0.9rem;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 500;
+      transition: all 0.15s ease;
+    }
+
+    button:hover {
+      background: #f1f5f9;
+    }
+
+    button.active {
+      background: #2563eb;
+      color: #ffffff;
+      border-color: #2563eb;
+    }
+
+    .chart-wrapper {
+      position: relative;
+      height: 400px;
+      width: 100%;
+    }
+
+    #status {
+      text-align: center;
+      color: #64748b;
+      font-size: 0.95rem;
+      margin-top: 1rem;
+    }
+
+    footer {
+      margin-top: 1.5rem;
+      padding-top: 1rem;
+      border-top: 1px solid #e2e8f0;
+      font-size: 0.8rem;
+      color: #94a3b8;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    footer a {
+      color: #2563eb;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>United States Nominal GDP</h1>
+        <p class="subtitle">Annual Gross Domestic Product (Current US$ Trillions)</p>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label" id="latestYear">Latest Year</div>
+        <div class="stat-value" id="latestValue">Loading...</div>
+      </div>
+    </header>
+
+    <div class="controls">
+      <button data-years="10">10 Years</button>
+      <button data-years="20" class="active">20 Years</button>
+      <button data-years="40">40 Years</button>
+      <button data-years="all">All Available</button>
+    </div>
+
+    <div class="chart-wrapper">
+      <canvas id="gdpChart"></canvas>
+    </div>
+
+    <div id="status">Fetching live data from World Bank API...</div>
+
+    <footer>
+      <span>Data Source: <a href="https://data.worldbank.org/indicator/NY.GDP.MKTP.CD" target="_blank" rel="noopener">World Bank Open Data API</a> (NY.GDP.MKTP.CD)</span>
+      <span>Built with Chart.js</span>
+    </footer>
+  </div>
+
+  <script>
+    const API_URL = "https://api.worldbank.org/v2/country/US/indicator/NY.GDP.MKTP.CD?format=json&per_page=100";
+    let allData = [];
+    let chartInstance = null;
+
+    async function loadGDPData() {
+      const statusEl = document.getElementById("status");
+      try {
+        const response = await fetch(API_URL);
+        if (!response.ok) throw new Error("Network response was not ok");
+
+        const json = await response.json();
+        // World Bank API returns [metadata, dataArray]
+        const rawRows = json[1] || [];
+
+        // Keep only non-null rows and sort oldest -> newest
+        allData = rawRows
+          .filter(item => item.value !== null)
+          .map(item => ({
+            year: item.date,
+            gdpTrillions: Number((item.value / 1e12).toFixed(2))
+          }))
+          .sort((a, b) => Number(a.year) - Number(b.year));
+
+        if (allData.length === 0) {
+          throw new Error("No GDP data found.");
+        }
+
+        // Update top stat card with latest year
+        const latest = allData[allData.length - 1];
+        document.getElementById("latestYear").textContent = `Latest (${latest.year})`;
+        document.getElementById("latestValue").textContent = `$${latest.gdpTrillions.toFixed(2)}T`;
+
+        statusEl.textContent = "";
+        renderChart(20); // Default to last 20 years
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = "Failed to load data from World Bank API. Please try again later.";
+        document.getElementById("latestValue").textContent = "Error";
+      }
+    }
+
+    function renderChart(years) {
+      const subset = years === "all" ? allData : allData.slice(-years);
+      const labels = subset.map(d => d.year);
+      const values = subset.map(d => d.gdpTrillions);
+
+      const ctx = document.getElementById("gdpChart").getContext("2d");
+
+      if (chartInstance) {
+        chartInstance.destroy();
+      }
+
+      chartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [{
+            label: "US GDP (Trillions USD)",
+            data: values,
+            borderColor: "#2563eb",
+            backgroundColor: "rgba(37, 99, 235, 0.1)",
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.25,
+            pointRadius: 3,
+            pointHoverRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: "index",
+            intersect: false
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => ` $${ctx.parsed.y.toFixed(2)} Trillion`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false }
+            },
+            y: {
+              beginAtZero: false,
+              ticks: {
+                callback: (value) => `$${value}T`
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // Wire up timeframe buttons
+    document.querySelectorAll(".controls button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".controls button").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const range = btn.dataset.years;
+        renderChart(range === "all" ? "all" : Number(range));
+      });
+    });
+
+    loadGDPData();
+  </script>
+</body>
+</html>
